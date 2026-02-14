@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Interactive Hilbert Space Visualization</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            font-family: Arial, sans-serif;
+        }
+        #container {
+            text-align: center;
+            width: 600px;
+            height: 600px;
+            margin: 0 auto;
+        }
+        #hilbert-svg {
+            background: #4a4a4a;
+            display: block;
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <svg id="hilbert-svg" width="600" height="600" viewBox="0 0 800 800">
+            <!-- Hilbert Space Circle -->
+            <circle id="hilbert" cx="400" cy="400" r="300" 
+                    fill="rgba(132, 94, 247, 0.08)" 
+                    stroke="rgba(132, 94, 247, 0.5)" 
+                    stroke-width="2"/>
+            
+            <!-- Ground State Support Circle -->
+            <circle id="ground" cx="480" cy="350" r="70" 
+                    fill="rgba(222, 226, 230, 0.95)" 
+                    stroke="rgba(200, 200, 200, 1)" 
+                    stroke-width="2"/>
+            
+            <!-- Subspace Circle (draggable) -->
+            <circle id="subspace" cx="480" cy="350" r="150" 
+                    fill="rgba(156, 54, 181, 0.25)" 
+                    stroke="rgba(156, 54, 181, 0.8)" 
+                    stroke-width="3" 
+                    style="cursor: move;"/>
+            
+            <!-- Eigenvalue Text at Top -->
+            <text id="eigenvalue-text" x="400" y="50"
+                  text-anchor="middle"
+                  fill="white"
+                  font-size="14"
+                  font-family="Arial, sans-serif"
+                  font-weight="bold">
+                Eigenvalue: E₀ (exact ground state)
+            </text>
+            
+            <!-- Hilbert Space Label -->
+            <text x="400" y="730"
+                  text-anchor="middle"
+                  fill="white"
+                  font-size="14"
+                  font-family="Arial, sans-serif">
+                Full Hilbert space
+            </text>
+            
+            <!-- Ground State Support Label -->
+            <text id="ground-label" x="480" y="350" 
+                  text-anchor="middle" 
+                  fill="black" 
+                  font-size="11" 
+                  font-family="Arial, sans-serif">
+                <tspan x="480" dy="0">Ground state</tspan>
+                <tspan x="480" dy="13">support</tspan>
+            </text>
+            
+            <!-- Subspace Label (moves with circle) -->
+            <text id="subspace-label" x="480" y="355" 
+                  text-anchor="middle" 
+                  fill="white" 
+                  font-size="12" 
+                  font-family="Arial, sans-serif"
+                  pointer-events="none">
+                Subspace
+            </text>
+            
+            <!-- Draggable Handle (small circle at center) -->
+            <circle id="drag-handle" cx="480" cy="350" r="10" 
+                    fill="rgba(255, 255, 255, 0.5)" 
+                    stroke="white" 
+                    stroke-width="2"
+                    style="cursor: grab;"/>
+            
+            <!-- Status Text at Bottom -->
+            <text id="status-text" x="400" y="770" 
+                  text-anchor="middle" 
+                  fill="#9c36b5" 
+                  font-size="13" 
+                  font-family="Arial, sans-serif"
+                  font-weight="normal">
+                Subspace <tspan font-weight="bold" fill="#9c36b5">with</tspan> ground state support
+            </text>
+        </svg>
+    </div>
+
+    <script>
+    (function() {
+        // Configuration
+        const HILBERT_CENTER = {x: 400, y: 400};
+        const HILBERT_RADIUS = 300;
+        const SUBSPACE_RADIUS = 150;
+        const GROUND_RADIUS = 70;
+        const GROUND_CENTER = {x: 480, y: 350};
+        
+        // Get elements
+        const subspace = document.getElementById('subspace');
+        const dragHandle = document.getElementById('drag-handle');
+        const subspaceLabel = document.getElementById('subspace-label');
+        const statusText = document.getElementById('status-text');
+        const eigenvalueText = document.getElementById('eigenvalue-text');
+        
+        let isDragging = false;
+        let startX, startY, initialCx, initialCy;
+        
+        // Constrain position to keep subspace within Hilbert space
+        function constrainToHilbert(x, y) {
+            const dx = x - HILBERT_CENTER.x;
+            const dy = y - HILBERT_CENTER.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            const maxDistance = HILBERT_RADIUS - SUBSPACE_RADIUS;
+            
+            if (distance > maxDistance) {
+                const scale = maxDistance / distance;
+                return {
+                    x: HILBERT_CENTER.x + dx * scale,
+                    y: HILBERT_CENTER.y + dy * scale
+                };
+            }
+            return {x, y};
+        }
+        
+        // Check overlap with ground state
+        function checkOverlap(subX, subY) {
+            const dx = subX - GROUND_CENTER.x;
+            const dy = subY - GROUND_CENTER.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            // Subspace fully contains ground state (ground state circle is completely inside subspace)
+            if (distance + GROUND_RADIUS <= SUBSPACE_RADIUS) {
+                return 'WITH';
+            }
+            // Circles overlap but ground state not fully contained
+            else if (distance < SUBSPACE_RADIUS + GROUND_RADIUS) {
+                return 'PARTIAL';
+            }
+            // No overlap
+            else {
+                return 'WITHOUT';
+            }
+        }
+        
+        // Update status text and eigenvalue based on overlap
+        function updateStatus(status) {
+            if (status === 'WITH') {
+                statusText.innerHTML = 'Subspace <tspan font-weight="bold" fill="#9c36b5">with</tspan> ground state support';
+                eigenvalueText.innerHTML = 'Eigenvalue: E₀ (exact ground state)';
+                eigenvalueText.setAttribute('fill', '#4ade80');
+            } else if (status === 'PARTIAL') {
+                statusText.innerHTML = 'Subspace <tspan font-weight="bold" fill="orange">partially overlaps</tspan> ground state support';
+                eigenvalueText.innerHTML = 'Eigenvalue: E₀ < E < E₁ (approximate)';
+                eigenvalueText.setAttribute('fill', 'orange');
+            } else {
+                statusText.innerHTML = 'Subspace <tspan font-weight="bold" fill="#ff6b6b">without</tspan> ground state support';
+                eigenvalueText.innerHTML = 'Eigenvalue: E ≥ E₁ (excited state)';
+                eigenvalueText.setAttribute('fill', '#ff6b6b');
+            }
+        }
+        
+        // Update positions of subspace, handle, and label
+        function updatePositions(newX, newY) {
+            const constrained = constrainToHilbert(newX, newY);
+            
+            subspace.setAttribute('cx', constrained.x);
+            subspace.setAttribute('cy', constrained.y);
+            
+            dragHandle.setAttribute('cx', constrained.x);
+            dragHandle.setAttribute('cy', constrained.y);
+            
+            subspaceLabel.setAttribute('x', constrained.x);
+            subspaceLabel.setAttribute('y', constrained.y + 5);
+            
+            const status = checkOverlap(constrained.x, constrained.y);
+            updateStatus(status);
+        }
+        
+        // Mouse down - start dragging
+        function onMouseDown(e) {
+            isDragging = true;
+            const svg = document.getElementById('hilbert-svg');
+            const pt = svg.createSVGPoint();
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+            const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
+            
+            startX = svgP.x;
+            startY = svgP.y;
+            initialCx = parseFloat(subspace.getAttribute('cx'));
+            initialCy = parseFloat(subspace.getAttribute('cy'));
+            
+            dragHandle.style.cursor = 'grabbing';
+            subspace.style.cursor = 'grabbing';
+            e.preventDefault();
+        }
+        
+        // Mouse move - drag
+        function onMouseMove(e) {
+            if (!isDragging) return;
+            
+            const svg = document.getElementById('hilbert-svg');
+            const pt = svg.createSVGPoint();
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+            const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
+            
+            const dx = svgP.x - startX;
+            const dy = svgP.y - startY;
+            
+            const newX = initialCx + dx;
+            const newY = initialCy + dy;
+            
+            updatePositions(newX, newY);
+            e.preventDefault();
+        }
+        
+        // Mouse up - stop dragging
+        function onMouseUp(e) {
+            if (isDragging) {
+                isDragging = false;
+                dragHandle.style.cursor = 'grab';
+                subspace.style.cursor = 'move';
+                e.preventDefault();
+            }
+        }
+        
+        // Attach event listeners to both the subspace circle and the drag handle
+        subspace.addEventListener('mousedown', onMouseDown);
+        dragHandle.addEventListener('mousedown', onMouseDown);
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+        
+        // Touch events for mobile support
+        function onTouchStart(e) {
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousedown', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            onMouseDown(mouseEvent);
+        }
+        
+        function onTouchMove(e) {
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousemove', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            onMouseMove(mouseEvent);
+            e.preventDefault();
+        }
+        
+        function onTouchEnd(e) {
+            const mouseEvent = new MouseEvent('mouseup', {});
+            onMouseUp(mouseEvent);
+        }
+        
+        subspace.addEventListener('touchstart', onTouchStart);
+        dragHandle.addEventListener('touchstart', onTouchStart);
+        document.addEventListener('touchmove', onTouchMove, {passive: false});
+        document.addEventListener('touchend', onTouchEnd);
+    })();
+    </script>
+</body>
+</html>
